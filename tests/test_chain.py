@@ -21,7 +21,7 @@ def test_mid_spread_dte(quotes):
     row = contract_of(quotes, "call", 100.0, 30)
     assert row.mid == pytest.approx((row.bid + row.ask) / 2)
     assert row.spread_pct == pytest.approx(0.04, rel=1e-3)
-    assert row.T == pytest.approx(30 / 365)
+    assert row["T"] == pytest.approx(30 / 365)
 
 
 def test_iv_recovered_from_mid(quotes):
@@ -78,7 +78,7 @@ def test_same_day_expiry_is_kept_with_positive_T():
     q = chain.clean_chain(make_raw(dtes=(0, 30)), SPOT, ASOF, r=R)
     today = q[q.dte == 0]
     assert len(today) > 0
-    assert (today["T"] == pytest.approx(0.5 / 365)).all()
+    assert np.allclose(today["T"], 0.5 / 365)
 
 
 def test_clean_does_not_mutate_input(raw):
@@ -178,3 +178,23 @@ def test_search_network_error_gives_empty_list():
         raise ConnectionError("offline")
 
     assert chain.search_tickers("spy", fetch=boom) == []
+
+
+# ---------- pick_expiries ----------
+
+def test_pick_expiries_short_list_is_untouched():
+    assert chain.pick_expiries(["a", "b", "c"], 12) == ["a", "b", "c"]
+
+
+def test_pick_expiries_spreads_over_the_whole_list():
+    dates = [f"d{i:02d}" for i in range(30)]
+    picked = chain.pick_expiries(dates, 12)
+    assert len(picked) == 12 and picked == sorted(picked)
+    assert picked[:4] == dates[:4] and picked[-1] == dates[-1]
+    assert len(set(picked)) == 12
+
+
+def test_pick_expiries_small_n():
+    dates = [f"d{i:02d}" for i in range(30)]
+    assert chain.pick_expiries(dates, 2) == dates[:2]
+    assert chain.pick_expiries(dates, 0) == []
