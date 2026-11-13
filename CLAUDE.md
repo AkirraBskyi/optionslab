@@ -11,7 +11,11 @@ Python 3.10, numpy, pandas, scipy, plotly, streamlit, yfinance, pytest.
 - `optionslab/engine.py` — single-path hedging engine
 - `optionslab/sim.py` — GBM paths, batch runs, statistics
 - `optionslab/data.py` — SPY/VIX loading, cache, repo snapshot
+- `optionslab/charts.py` — plotly figure builders (no streamlit)
 - `app.py` — Streamlit UI
+- `scripts/update_snapshot.py` — refresh `data/snapshot/spy_vix.csv` (needs network)
+- `scripts/make_screenshots.py` — regenerate `docs/*.png` for the README (playwright + Edge)
+- `FINDINGS.md` — results write-up; numbers must be re-checked if the engine or snapshot changes
 - `tests/` — pytest; `data/snapshot/` in git, `data/cache/` ignored
 
 ## Conventions
