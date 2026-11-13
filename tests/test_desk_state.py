@@ -223,3 +223,43 @@ def test_corrupted_file_is_backed_up(feed, tmp_path):
     assert desk.notice and "account" in desk.notice.lower()
     backups = [f for f in tmp_path.iterdir() if f.name != "account.json"]
     assert len(backups) == 1 and backups[0].read_text(encoding="utf-8") == "{broken"
+
+
+# ---------- v2.1: data for the hedge chart ----------
+
+def test_position_trades_and_track(feed, tmp_path):
+    asked = []
+
+    def track(symbol, since):
+        asked.append((symbol, since))
+        times = [ASOF - timedelta(days=5), ASOF - timedelta(hours=1), ASOF + timedelta(minutes=5)]
+        return pd.DataFrame({"time": times, "price": [90.0, 99.0, 101.0]})
+
+    desk = Desk(tmp_path / "account.json", chain_fetch=feed.chain, history_fetch=feed.history,
+                track_fetch=track, clock=feed.clock)
+    c = atm_call(desk)
+    pos = desk.open("TEST", [(c.contract, 1)], hedge_now=True)
+    other = desk.open("TEST", [(c.contract, 1)])
+    desk.hedge(pos.id, 10)
+    trades = desk.position_trades(pos.id)
+    assert [t["instrument"] for t in trades] == ["option", "stock", "stock"]
+    assert all(t["position_id"] == pos.id for t in trades) and other.id != pos.id
+    out = desk.track(pos.id)
+    assert asked == [("TEST", ASOF)]
+    assert list(out["price"]) == [99.0, 101.0]      # only from two hours before the open
+    desk.track(pos.id)
+    assert len(asked) == 1                           # cached for a minute
+    feed.now = ASOF + timedelta(minutes=2)
+    desk.track(pos.id)
+    assert len(asked) == 2
+
+
+def test_track_failure_gives_empty_frame(feed, tmp_path):
+    def broken(symbol, since):
+        raise ConnectionError("offline")
+
+    desk = Desk(tmp_path / "account.json", chain_fetch=feed.chain, history_fetch=feed.history,
+                track_fetch=broken, clock=feed.clock)
+    pos = desk.open("TEST", [(atm_call(desk).contract, 1)])
+    out = desk.track(pos.id)
+    assert list(out.columns) == ["time", "price"] and len(out) == 0

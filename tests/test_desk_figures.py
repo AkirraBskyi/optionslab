@@ -81,7 +81,7 @@ def test_payoff_figure():
     expiry = np.abs(grid - 100) * 100 - 500
     now = expiry + 150
     fig = fg.payoff_figure(grid, expiry, now, SPOT)
-    names = [t.name for t in fig.data]
+    names = [t.name for t in fig.data if t.showlegend is not False]  # shaded zones have no legend entry
     assert names == ["At expiry", "Today"]
     assert list(fig.data[0].y) == list(expiry)
     marked = sorted(shape.x0 for shape in fig.layout.shapes if shape.x0 == shape.x1)
@@ -102,3 +102,82 @@ def test_price_figure_candles_and_line():
 def test_all_figures_share_the_dark_theme(quotes):
     fig = fg.term_figure(surface.term_structure(quotes, SPOT))
     assert fig.layout.paper_bgcolor == fg.BG and fig.layout.font.color == fg.TEXT
+
+
+# ---------- v2.1: more detail on the charts ----------
+
+def test_payoff_figure_marks_strikes_and_zones():
+    grid = np.linspace(80, 120, 41)
+    expiry = np.abs(grid - 100) * 100 - 500
+    fig = fg.payoff_figure(grid, expiry, expiry + 150, SPOT, strikes=[100.0, 300.0])
+    assert [t.name for t in fig.data if t.showlegend is not False] == ["At expiry", "Today"]
+    zones = [t for t in fig.data if t.showlegend is False]
+    assert len(zones) == 2 and all(t.fill == "tozeroy" for t in zones)
+    assert max(zones[0].y) > 0 and min(zones[0].y) == 0      # profit zone
+    assert min(zones[1].y) < 0 and max(zones[1].y) == 0      # loss zone
+    labels = [a.text for a in fig.layout.annotations]
+    assert "strike 100" in labels and not any("300" in t for t in labels)  # off-chart strikes are skipped
+
+
+def test_price_figure_adds_moving_average_when_enough_history():
+    days = [date(2026, 1, 1) + timedelta(days=i) for i in range(30)]
+    ohlc = pd.DataFrame({"date": days, "open": 100.0, "high": 102.0, "low": 99.0,
+                         "close": np.linspace(100, 129, 30), "volume": 1e6})
+    fig = fg.price_figure(ohlc, "TEST")
+    assert [t.type for t in fig.data] == ["candlestick", "scatter"]
+    ma = fig.data[1]
+    assert ma.name == "20-day average" and ma.y[-1] == pytest.approx(np.mean(np.linspace(100, 129, 30)[-20:]))
+    assert len(fg.price_figure(ohlc.iloc[:10], "TEST").data) == 1
+
+
+def _trades():
+    t0 = ASOF
+    mk = lambda minutes, instrument, qty, price, reason: {
+        "time": (t0 + timedelta(minutes=minutes)).isoformat(), "position_id": 1, "symbol": "TEST",
+        "instrument": instrument, "contract": "C", "qty": qty, "price": price, "cost": 0.5, "reason": reason}
+    return [mk(0, "option", 1, 3.2, "open"), mk(0, "stock", -52.0, 100.0, "open"),
+            mk(30, "stock", -8.0, 102.0, "band"), mk(60, "stock", 15.0, 99.0, "manual")]
+
+
+def test_hedge_figure_marks_every_stock_trade():
+    track = pd.DataFrame({"time": [ASOF + timedelta(minutes=m) for m in range(0, 90, 10)],
+                          "price": np.linspace(100, 101, 9)})
+    fig = fg.hedge_figure(track, _trades(), strikes=[100.0, 250.0])
+    by_name = {t.name: t for t in fig.data}
+    assert {"Price", "Bought shares", "Sold shares", "Shares held"} <= set(by_name)
+    assert list(by_name["Sold shares"].y) == [100.0, 102.0] and list(by_name["Bought shares"].y) == [99.0]
+    assert by_name["Bought shares"].marker.symbol == "triangle-up"
+    assert by_name["Sold shares"].marker.symbol == "triangle-down"
+    assert list(by_name["Shares held"].y)[:3] == [-52.0, -60.0, -45.0]   # running hedge after each trade
+    assert by_name["Shares held"].yaxis == "y2"
+    labels = [a.text for a in fig.layout.annotations]
+    assert "opened" in labels and "strike 100" in labels and not any("250" in t for t in labels)
+
+
+def test_hedge_figure_without_price_history_still_shows_trades():
+    fig = fg.hedge_figure(pd.DataFrame({"time": [], "price": []}), _trades())
+    by_name = {t.name: t for t in fig.data}
+    assert list(by_name["Price"].y) == [100.0, 102.0, 99.0]  # drawn through the trades themselves
+    assert len(by_name["Sold shares"].y) == 2
+
+
+def test_hedge_figure_without_stock_trades_explains_itself():
+    fig = fg.hedge_figure(pd.DataFrame({"time": [], "price": []}), _trades()[:1])
+    assert fig.layout.annotations and "hedge" in fig.layout.annotations[0].text.lower()
+
+
+def test_pnl_bars_figure():
+    fig = fg.pnl_bars_figure(option_pnl=-120.0, hedge_pnl=200.0, costs=15.0)
+    bar = fig.data[0]
+    assert bar.type == "bar" and list(bar.x) == ["Options", "Hedge", "Costs", "Total"]
+    assert list(bar.y) == pytest.approx([-120.0, 200.0, -15.0, 65.0])
+    assert list(bar.marker.color) == [fg.RED, fg.GREEN, fg.RED, fg.GREEN]
+    assert fg.pnl_bars_figure(float("nan"), 1.0, 1.0).layout.annotations  # no quotes -> message
+
+
+def test_hedge_figure_does_not_draw_a_line_through_the_night():
+    day1 = [ASOF + timedelta(minutes=5 * i) for i in range(6)]
+    day2 = [ASOF + timedelta(hours=18, minutes=5 * i) for i in range(6)]
+    track = pd.DataFrame({"time": day1 + day2, "price": np.linspace(100, 101, 12)})
+    price = {t.name: t for t in fg.hedge_figure(track, _trades()).data}["Price"]
+    assert list(price.y).count(None) == 1 and len(price.y) == 13

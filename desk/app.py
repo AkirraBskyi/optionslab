@@ -12,7 +12,7 @@ from dash.dash_table.Format import Format, Scheme
 from dash.exceptions import PreventUpdate
 
 from desk import figures as fg
-from desk import strategies, views
+from desk import guide, strategies, views
 from optionslab import chain, surface
 
 REFRESH_SECONDS = 60
@@ -80,6 +80,25 @@ def card(title, *children, cls=""):
 def graph(gid, height):
     return dcc.Graph(id=gid, figure=fg._empty("Loading…", height), config={"displaylogo": False},
                      style={"height": f"{height}px"})
+
+
+def bi(en, ru):
+    """The same words in both languages; CSS shows the one chosen in the top bar."""
+    return [html.Span(en, className="t-en"), html.Span(ru, className="t-ru")]
+
+
+def md(text, cls=""):
+    return html.Div([dcc.Markdown(text["en"], className="t-en md"), dcc.Markdown(text["ru"], className="t-ru md")],
+                    className=cls)
+
+
+def help_box(key):
+    """The "?" under a chart or table: what it is and how to use it."""
+    return html.Details([
+        html.Summary([html.Span("?", className="q"),
+                      *bi("What is this and how do I use it", "Что это и как этим пользоваться")]),
+        md(guide.HELP[key], "help-text"),
+    ], className="help", id=f"help-{key}")
 
 
 def stat(label, sid):
@@ -163,7 +182,7 @@ def market_tab():
             dcc.RadioItems(id="period", value="6mo", inline=True, className="pills",
                            options=[{"label": l, "value": v} for l, v in
                                     [("1M", "1mo"), ("3M", "3mo"), ("6M", "6mo"), ("1Y", "1y"), ("5Y", "5y")]]),
-        ], className="row"), graph("price-fig", 340)),
+        ], className="row"), graph("price-fig", 340), help_box(guide.GRAPH_HELP["price-fig"])),
         card("Option chain", html.Div([
             field("Expiry", dcc.Dropdown(id="chain-expiry", clearable=False)),
             field("Strikes around the price", dcc.Dropdown(
@@ -181,7 +200,7 @@ def market_tab():
                       {"if": {"filter_query": "{atm} eq true"}, "borderTop": f"2px solid {fg.AMBER}"},
                       *[{"if": {"column_id": c}, "color": fg.RED, "cursor": "pointer"} for c in ("c_bid", "p_bid")],
                       *[{"if": {"column_id": c}, "color": fg.GREEN, "cursor": "pointer"} for c in ("c_ask", "p_ask")],
-                  ])),
+                  ]), help_box("chain")),
     ], className="tab-body")
 
 
@@ -197,8 +216,9 @@ def volatility_tab():
             html.Div("Built from out-of-the-money options: puts below the price, calls above. "
                      "Higher = the market pays more for protection there. Expiries under a week are shown "
                      "only on the smile chart below.", className="hint grow"),
-        ], className="row"), graph("surface-fig", 560)),
-        html.Div([card(None, graph("smile-fig", 320)), card(None, graph("term-fig", 320))], className="grid-2"),
+        ], className="row"), graph("surface-fig", 560), help_box("surface")),
+        html.Div([card(None, graph("smile-fig", 320), help_box("smile")),
+                  card(None, graph("term-fig", 320), help_box("term"))], className="grid-2"),
         card("Chain heat map — where the activity is", html.Div([
             field("Show", dcc.Dropdown(id="heat-metric", clearable=False, value="open_interest",
                                        options=[{"label": v, "value": k} for k, v in fg.METRIC_LABELS.items()])),
@@ -209,7 +229,7 @@ def volatility_tab():
             html.Div("Not a real order book: free data has no depth of market. This shows what the "
                      "chain does publish — traded volume, open contracts and how wide the quotes are.",
                      className="hint grow"),
-        ], className="row"), graph("heat-fig", 440)),
+        ], className="row"), graph("heat-fig", 440), help_box("heat")),
     ], className="tab-body")
 
 
@@ -230,7 +250,7 @@ def trade_tab():
                       "For strangles and spreads."),
                 html.Button("Build", id="tpl-build", className="btn primary"),
                 html.Button("Clear", id="legs-clear", className="btn"),
-            ], className="row end")),
+            ], className="row end"), help_box("builder")),
             card("2 · Legs", html.Div("Change Side or Qty in the table, remove a leg with ×. "
                                      "Any option from the Market tab can be added by clicking its Bid or Ask.",
                                      className="hint"),
@@ -238,14 +258,16 @@ def trade_tab():
                        dropdown={"side": {"options": [{"label": s, "value": s} for s in ("Buy", "Sell")],
                                           "clearable": False}},
                        conditional=[{"if": {"filter_query": '{side} = "Buy"', "column_id": "side"}, "color": fg.GREEN},
-                                    {"if": {"filter_query": '{side} = "Sell"', "column_id": "side"}, "color": fg.RED}])),
+                                    {"if": {"filter_query": '{side} = "Sell"', "column_id": "side"}, "color": fg.RED}]),
+                 help_box("legs")),
             card("3 · Hedge and open", html.Div([
                 field("Position name", dcc.Input(id="pos-name", type="text", placeholder="optional")),
                 field("At open", dcc.Checklist(id="hedge-now", value=["yes"], options=[
                     {"label": " Delta-hedge with shares right away", "value": "yes"}])),
             ], className="row"), rule_controls("open"),
                 html.Div([html.Button("Open virtual position", id="open-btn", className="btn primary big"),
-                          html.Div(id="open-msg", className="msg grow")], className="row end")),
+                          html.Div(id="open-msg", className="msg grow")], className="row end"),
+                help_box("hedge_open")),
         ], className="col"),
         html.Div([
             card("What you would get", html.Div([
@@ -254,7 +276,7 @@ def trade_tab():
             ], className="stats"), graph("payoff-fig", 380),
                 html.Div("* within the price range of the chart, options only, before any hedge. "
                          "Blue: profit at expiry. Yellow: profit today at the same implied volatility.",
-                         className="hint"), html.Div(id="pv-msg", className="msg")),
+                         className="hint"), html.Div(id="pv-msg", className="msg"), help_box("payoff")),
         ], className="col"),
     ], className="tab-body grid-2")
 
@@ -263,7 +285,7 @@ def positions_tab():
     return html.Div([
         card("Open positions", table("positions-table", POSITION_COLUMNS,
                                      conditional=pnl_colors(["option_pnl", "hedge_pnl", "total_pnl"])),
-             html.Div(id="positions-empty", className="hint")),
+             html.Div(id="positions-empty", className="hint"), help_box("positions")),
         html.Div([
             card("Selected position", field("Position", dcc.Dropdown(id="pos-select", clearable=False)),
                  table("legs-detail", LEG_DETAIL_COLUMNS, conditional=pnl_colors(["pnl"])),
@@ -278,27 +300,62 @@ def positions_tab():
                      dcc.ConfirmDialogProvider(html.Button("Close position", className="btn red"), id="close-confirm",
                                                message="Close this position at current quotes?"),
                      html.Div(id="action-msg", className="msg grow"),
-                 ], className="row end")),
+                 ], className="row end"), help_box("selected")),
             card("Profit / loss of the selected position", graph("pos-payoff-fig", 380),
-                 html.Div("Includes the current stock hedge and all costs paid so far.", className="hint")),
+                 html.Div("Includes the current stock hedge and all costs paid so far.", className="hint"),
+                 help_box("pos_payoff")),
+        ], className="grid-2"),
+        html.Div([
+            card("Hedge trades on the price chart", graph("hedge-fig", 420),
+                 html.Div("Triangles: where shares were bought (green) or sold (red) for the selected position. "
+                          "Below: shares held by the hedge.", className="hint"), help_box("hedge_chart")),
+            card("Where the result comes from", graph("pnl-fig", 420),
+                 html.Div("Total = Options + Hedge − Costs, at current quotes.", className="hint"),
+                 help_box("pnl_bars")),
         ], className="grid-2"),
         card("Closed and expired positions", table("closed-table", CLOSED_COLUMNS, page_size=10,
-                                                   conditional=pnl_colors(["option_pnl", "hedge_pnl", "total_pnl"]))),
-        card("Trade journal", table("trades-table", TRADE_COLUMNS, page_size=15)),
+                                                   conditional=pnl_colors(["option_pnl", "hedge_pnl", "total_pnl"])),
+             help_box("closed")),
+        card("Trade journal", table("trades-table", TRADE_COLUMNS, page_size=15), help_box("journal")),
         card("Account", html.Div([
             field("Starting cash, $", dcc.Input(id="reset-cash", type="number", value=100000, min=1000, step=1000)),
             dcc.ConfirmDialogProvider(html.Button("Reset account", className="btn red"), id="reset-confirm",
                                       message="Delete all virtual positions and history and start over?"),
             html.Div("Options: buy at ask, sell at bid, $0.65 per contract. Shares: price ± 0.01% and $0.005 "
                      "per share. Expired options settle in cash at the closing price.", className="hint grow"),
-        ], className="row end")),
+        ], className="row end"), help_box("account")),
     ], className="tab-body")
+
+
+def guide_tab():
+    def sections(items):
+        return [html.Div([html.H3(bi(s["title"]["en"], s["title"]["ru"])), md(s["text"])], className="section")
+                for s in items]
+
+    return html.Div([
+        card(bi("How to use the app", "Как пользоваться приложением"), *sections(guide.HOWTO), cls="guide"),
+        card(bi("Options in ten minutes", "Опционы за десять минут"), *sections(guide.THEORY), cls="guide"),
+    ], className="tab-body grid-2")
+
+
+def tour_panel():
+    return html.Div([
+        html.Div([html.Div(id="tour-count", className="tour-count"), html.Div(className="grow"),
+                  html.Button("×", id="tour-close", className="tour-x", title="Close")], className="tour-head"),
+        html.Div(id="tour-body", className="tour-body"),
+        html.Div([html.Button(bi("Back", "Назад"), id="tour-back", className="btn"),
+                  html.Div(className="grow"),
+                  html.Button(bi("Next", "Дальше"), id="tour-next", className="btn primary")],
+                 className="tour-foot"),
+    ], id="tour", className="tour hidden")
 
 
 def layout(desk):
     return html.Div([
         dcc.Interval(id="timer", interval=REFRESH_SECONDS * 1000),
         dcc.Store(id="rev-data"), dcc.Store(id="rev-open"), dcc.Store(id="rev-act"),
+        dcc.Store(id="tour-step", storage_type="local", data=0),  # -1 once the tour was closed
+        tour_panel(),
         html.Div([
             html.Div([html.Span("Options", className="logo-a"), html.Span("Lab", className="logo-b"),
                       html.Span("Desk", className="logo-c")], className="logo"),
@@ -311,6 +368,10 @@ def layout(desk):
             html.Div(className="grow"),
             stat("Equity", "acc-equity"), stat("Cash", "acc-cash"), stat("Total P&L", "acc-pnl"),
             stat("Open positions", "acc-open"),
+            dcc.RadioItems(id="lang", value="en", inline=True, className="pills", persistence=True,
+                           persistence_type="local",
+                           options=[{"label": "EN", "value": "en"}, {"label": "RU", "value": "ru"}]),
+            html.Button(bi("Tour", "Тур"), id="tour-open", className="btn"),
         ], className="topbar"),
         html.Div(desk.notice or "", id="status", className="status"),
         dcc.Tabs(id="tabs", value="market", className="tabs", parent_className="tabs-wrap", children=[
@@ -320,10 +381,11 @@ def layout(desk):
             dcc.Tab(label="Trade", value="trade", children=trade_tab(), className="tab", selected_className="tab on"),
             dcc.Tab(label="Positions", value="positions", children=positions_tab(), className="tab",
                     selected_className="tab on"),
+            dcc.Tab(label="Guide", value="guide", children=guide_tab(), className="tab", selected_className="tab on"),
         ]),
         html.Div("Virtual money only. Quotes: Yahoo Finance, delayed about 15 minutes. "
                  "An educational tool, not trading advice.", className="footer"),
-    ], className="app")
+    ], className="app lang-en", id="root")
 
 
 # ---------- app ----------
@@ -333,6 +395,33 @@ def build_app(desk, search=chain.search_tickers):
                update_title=None, suppress_callback_exceptions=True)
     app.layout = layout(desk)
     lock = threading.RLock()
+
+    app.clientside_callback("function(lang) { return 'app lang-' + (lang || 'en'); }",
+                            Output("root", "className"), Input("lang", "value"))
+
+    @app.callback(Output("tour-step", "data"),
+                  Input("tour-next", "n_clicks"), Input("tour-back", "n_clicks"),
+                  Input("tour-close", "n_clicks"), Input("tour-open", "n_clicks"),
+                  State("tour-step", "data"), prevent_initial_call=True)
+    def tour_nav(_next, _back, _close, _open, step):
+        action = {"tour-next": "next", "tour-back": "back", "tour-close": "close",
+                  "tour-open": "open"}.get(ctx.triggered_id)
+        if action is None:
+            raise PreventUpdate
+        return guide.tour_move(step, action, len(guide.TOUR))
+
+    @app.callback(Output("tour", "className"), Output("tour-body", "children"),
+                  Output("tour-count", "children"), Output("tour-next", "children"),
+                  Output("tabs", "value"), Input("tour-step", "data"))
+    def tour_show(step):
+        step = 0 if step is None else int(step)
+        if not 0 <= step < len(guide.TOUR):
+            return "tour hidden", no_update, no_update, no_update, no_update
+        item = guide.TOUR[step]
+        last = step == len(guide.TOUR) - 1
+        body = [html.H3(bi(item["title"]["en"], item["title"]["ru"])), md(item["text"])]
+        return ("tour", body, f"{step + 1} / {len(guide.TOUR)}",
+                bi("Done", "Готово") if last else bi("Next", "Дальше"), item["tab"])
 
     def expiry_options(snap):
         today = snap.asof.date()
@@ -532,7 +621,8 @@ def build_app(desk, search=chain.search_tickers):
         except Exception as exc:  # missing quote, unknown contract after a ticker change, ...
             return (fg._empty(f"Cannot price this ticket: {exc}", 380),) + ("—",) * 6
         cost = money(p["cost"]) if p["cost"] >= 0 else f"{money(-p['cost'])} credit"
-        return (fg.payoff_figure(p["grid"], p["expiry"], p["now"], p["spot"], 380), cost,
+        strikes = [r.get("strike") for r in rows or [] if r.get("strike")]
+        return (fg.payoff_figure(p["grid"], p["expiry"], p["now"], p["spot"], 380, strikes=strikes), cost,
                 money(p["max_loss"]), money(p["max_profit"]), f"{p['delta']:+,.1f}",
                 money(p["theta"] / 365, signed=True), money(p["vega"] / 100, signed=True))
 
@@ -573,25 +663,36 @@ def build_app(desk, search=chain.search_tickers):
         return rows, empty, closed, trades, options, value
 
     @app.callback(Output("legs-detail", "data"), Output("pos-payoff-fig", "figure"),
+                  Output("hedge-fig", "figure"), Output("pnl-fig", "figure"),
                   Output("pos-rule-type", "value"), Output("pos-rule-param", "value"),
                   Input("pos-select", "value"), Input("rev-data", "data"), Input("rev-act", "data"))
     def position_detail(pos_id, _a, _b):
+        nothing = ([], fg._empty("Select a position", 380), fg._empty("Select a position", 420),
+                   fg._empty("Select a position", 420), no_update, no_update)
         if pos_id is None:
-            return [], fg._empty("Select a position", 380), no_update, no_update
+            return nothing
         try:
             with lock:
                 legs = views.leg_detail_rows(desk, pos_id)
                 pos = desk._pos(pos_id)
                 rule = pos.hedge_rule or {}
+                strikes = [leg.strike for leg in pos.legs]
                 try:
                     p = desk.payoff(pos_id, span=None)
-                    fig = fg.payoff_figure(p["grid"], p["expiry"], p["now"], p["spot"], 380)
+                    fig = fg.payoff_figure(p["grid"], p["expiry"], p["now"], p["spot"], 380, strikes=strikes)
                 except Exception as exc:
                     fig = fg._empty(f"Cannot draw the payoff: {exc}", 380)
+                try:
+                    hedge = fg.hedge_figure(desk.track(pos_id), desk.position_trades(pos_id), strikes, 420)
+                except Exception as exc:
+                    hedge = fg._empty(f"Cannot draw the hedge chart: {exc}", 420)
+                row = next((r for r in views.position_rows(desk) if r["id"] == pos_id), None)
+                bars = fg.pnl_bars_figure(row["option_pnl"], row["hedge_pnl"], row["costs"], 420) if row \
+                    else fg._empty("No current quotes for this position", 420)
         except Exception:
-            return [], fg._empty("Select a position", 380), no_update, no_update
+            return nothing
         keep_rule = ctx.triggered_id != "pos-select"
-        return (legs, fig, no_update if keep_rule else rule.get("type", "none"),
+        return (legs, fig, hedge, bars, no_update if keep_rule else rule.get("type", "none"),
                 no_update if keep_rule else rule.get("every_minutes", rule.get("band", 30)))
 
     @app.callback(Output("rev-act", "data"), Output("action-msg", "children"),

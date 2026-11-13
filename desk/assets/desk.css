@@ -102,3 +102,44 @@ input[type=checkbox], input[type=radio] { accent-color: var(--accent); }
 .dash-table-container .previous-next-container button { color: var(--text) !important; background: transparent; }
 .dash-table-container .dash-delete-cell { color: var(--red) !important; }
 .dash-table-container .Select-menu-outer { display: block !important; }
+
+/* Language switch: every text is rendered twice, the root class picks one */
+.lang-en .t-ru, .lang-ru .t-en { display: none !important; }
+
+/* "?" help under charts and tables */
+.help { margin-top: 8px; border-top: 1px dashed var(--grid); padding-top: 8px; }
+.help summary { cursor: pointer; color: var(--muted); font-size: 12px; font-weight: 600; list-style: none;
+  display: inline-flex; align-items: center; gap: 8px; user-select: none; }
+.help summary::-webkit-details-marker { display: none; }
+.help summary:hover { color: var(--text); }
+.help .q { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px;
+  border-radius: 50%; border: 1px solid var(--accent); color: var(--accent); font-weight: 700; font-size: 12px; }
+.help[open] .q { background: var(--accent); color: #06121f; }
+.help-text { margin-top: 8px; padding: 10px 14px; background: var(--panel); border-radius: 8px;
+  border-left: 3px solid var(--accent); max-width: 860px; }
+.md p, .md li { font-size: 13px; line-height: 1.6; color: var(--text); margin: 0 0 8px; }
+.md p:last-child { margin-bottom: 0; }
+.md ul, .md ol { margin: 0 0 8px; padding-left: 20px; }
+.md strong { color: #fff; }
+.md em { color: var(--amber); font-style: normal; }
+.md code { background: var(--grid); padding: 1px 5px; border-radius: 4px; font-size: 12px; }
+
+/* Guide tab */
+.guide .card-title { font-size: 15px; }
+.guide .section { padding: 12px 0; border-top: 1px solid var(--grid); }
+.guide .section:first-of-type { border-top: none; padding-top: 0; }
+.guide h3, .tour h3 { margin: 0 0 8px; font-size: 15px; color: var(--accent); font-weight: 700; }
+.guide .md p, .guide .md li { font-size: 14px; }
+
+/* First-run tour: a floating panel, the window stays usable behind it */
+.tour { position: fixed; right: 24px; bottom: 24px; width: 400px; max-width: calc(100vw - 48px); z-index: 5000;
+  background: var(--panel); border: 1px solid var(--accent); border-radius: 12px; padding: 14px 16px;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, .55); }
+.tour.hidden { display: none; }
+.tour-head, .tour-foot { display: flex; align-items: center; gap: 10px; }
+.tour-head { margin-bottom: 8px; }
+.tour-foot { margin-top: 12px; }
+.tour-count { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .6px; font-weight: 700; }
+.tour-x { background: transparent; border: none; color: var(--muted); font-size: 20px; cursor: pointer; line-height: 1; }
+.tour-x:hover { color: var(--text); }
+.tour-body { max-height: 46vh; overflow-y: auto; }

@@ -21,11 +21,22 @@ def _default_history(symbol, period):
         "volume": df["Volume"].to_numpy()})
 
 
+def _default_track(symbol, since):
+    """Prices since `since`: 5-minute bars for a fresh position, coarser for older ones."""
+    import yfinance as yf  # lazy: only needed for live data
+    age = (datetime.now(timezone.utc) - since).days
+    period, interval = ("5d", "5m") if age <= 3 else (("1mo", "30m") if age <= 25 else ("1y", "1d"))
+    df = yf.Ticker(symbol).history(period=period, interval=interval, auto_adjust=False)
+    return pd.DataFrame({"time": list(df.index), "price": df["Close"].to_numpy()})
+
+
 class Desk:
-    def __init__(self, store_path, chain_fetch=None, history_fetch=None, clock=None):
+    def __init__(self, store_path, chain_fetch=None, history_fetch=None, clock=None, track_fetch=None):
         self.store_path = Path(store_path)
         self.chain_fetch = chain_fetch
         self.history_fetch = history_fetch or _default_history
+        self.track_fetch = track_fetch or _default_track
+        self._tracks = {}
         self.clock = clock or (lambda: datetime.now(timezone.utc))
         self.snapshots = {}
         self.notice = None
@@ -64,6 +75,35 @@ class Desk:
             return df
         except Exception:
             return pd.DataFrame({c: [] for c in HISTORY_COLUMNS})
+
+    def position_trades(self, pos_id):
+        """Journal entries of one position (open or closed), oldest first."""
+        return [t for t in self.account.trades if t["position_id"] == pos_id]
+
+    def track(self, pos_id):
+        """Underlying price from two hours before the position was opened: DataFrame[time, price].
+
+        Cached for a minute; an empty frame when the data source fails.
+        """
+        pos = next((p for p in self.account.positions if p.id == pos_id), None)
+        if pos is None:
+            raise pf.PortfolioError(f"no position #{pos_id}")
+        now = self.clock()
+        cached = self._tracks.get(pos_id)
+        if cached is not None and abs((now - cached[0]).total_seconds()) < 60:
+            return cached[1]
+        try:
+            since = pd.Timestamp(pos.opened_at)
+            since = since.tz_localize("UTC") if since.tzinfo is None else since.tz_convert("UTC")
+            raw = self.track_fetch(pos.symbol, pos.opened_at)
+            times = pd.to_datetime(pd.Series(list(raw["time"]), dtype="object"), utc=True)
+            df = pd.DataFrame({"time": times, "price": pd.to_numeric(pd.Series(list(raw["price"])))})
+            df = df[(df["time"] >= since - pd.Timedelta(hours=2)) & df["price"].notna()].reset_index(drop=True)
+        except Exception:
+            df = pd.DataFrame({"time": pd.Series([], dtype="datetime64[ns, UTC]"),
+                               "price": pd.Series([], dtype=float)})
+        self._tracks[pos_id] = (now, df)
+        return df
 
     def snapshot(self, symbol, refresh=False):
         symbol = symbol.strip().upper()
@@ -125,6 +165,7 @@ class Desk:
         if not start_cash or float(start_cash) <= 0:
             raise ValueError("Starting cash must be positive.")
         self.account = pf.new_account(float(start_cash))
+        self._tracks = {}  # position numbers start again from 1
         self._save()
 
     # ---------- periodic update ----------

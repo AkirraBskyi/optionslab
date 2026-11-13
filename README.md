@@ -65,7 +65,11 @@ python desktop.py --browser  # same app in the browser
 - **Positions** — a virtual $100,000 account. Every position shows option P&L, stock
   hedge P&L and costs separately; hedge by hand, to delta-neutral in one click, or by a
   rule (every N minutes / when delta leaves a band). Positions survive restarts and
-  expired options are settled in cash.
+  expired options are settled in cash. A hedge chart marks every share trade on the
+  price line, and a bar chart splits the result into options, hedge and costs.
+- **Guide** — how to use the app and a short theory of options (calls and puts,
+  implied volatility, the Greeks, delta hedging), in English and Russian. A first-run
+  tour walks through the tabs, and every chart has a “?” that explains how to read it.
 
 Quotes come from Yahoo Finance and are delayed about 15 minutes; fills are simulated
 (buy at ask, sell at bid, $0.65 per contract). There is no real order book in free data,

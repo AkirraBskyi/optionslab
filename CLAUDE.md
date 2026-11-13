@@ -35,6 +35,6 @@ Python 3.10, numpy, pandas, scipy, plotly, streamlit, yfinance, pytest.
 - `optionslab/chain.py` (доска Yahoo, IV из mid, греки), `surface.py` (сетки IV и тепловой карты),
   `portfolio.py` (виртуальный счёт, чистые функции, тождество учёта).
 - `desk/state.py` — класс `Desk`: вся логика окна без UI; `desk/strategies.py` — шаблоны стратегий;
-  `desk/views.py` — строки таблиц; `desk/figures.py` — графики Plotly; `desk/app.py` — Dash-разметка и колбэки.
+  `desk/guide.py` — тексты тура, вкладки Guide и подсказок «?» (EN+RU); `desk/views.py` — строки таблиц; `desk/figures.py` — графики Plotly; `desk/app.py` — Dash-разметка и колбэки.
 - Тесты v2 не ходят в сеть: фейковая доска в `tests/helpers.py`. Dash закреплён на 3.x.
 - Проверка глазами: запустить приложение на временном счёте и снять скриншоты через playwright (channel="msedge").

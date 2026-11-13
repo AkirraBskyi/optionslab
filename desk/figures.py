@@ -1,8 +1,11 @@
 """Plotly figures for the desktop window. Pure functions: plain data in, figure out."""
 from __future__ import annotations
 
+from datetime import datetime
+
 import numpy as np
 import plotly.graph_objects as go
+from plotly.subplots import make_subplots
 
 # Dark trading-desk palette, shared with desk/assets/desk.css
 BG = "#0f141b"
@@ -171,8 +174,11 @@ def heat_figure(strikes, expiries, z, metric, spot, today, height=420):
     return _style(fig, METRIC_LABELS.get(metric, metric), height)
 
 
-def payoff_figure(grid, expiry_pnl, now_pnl, spot, height=360):
-    """Position P&L against the underlying price: at expiry and today."""
+def payoff_figure(grid, expiry_pnl, now_pnl, spot, height=360, strikes=None):
+    """Position P&L against the underlying price: at expiry and today.
+
+    Profit and loss zones are shaded; `strikes` inside the price range are marked.
+    """
     grid = np.asarray(grid, dtype=float)
     expiry_pnl = np.asarray(expiry_pnl, dtype=float)
     fig = go.Figure()
@@ -184,7 +190,18 @@ def payoff_figure(grid, expiry_pnl, now_pnl, spot, height=360):
                                  name="Today", mode="lines",
                                  line=dict(color=AMBER, width=2, dash="dash"),
                                  hovertemplate="Price %{x:.2f}<br>P&L $%{y:,.0f}<extra></extra>"))
+    for part, color in ((np.clip(expiry_pnl, 0, None), "rgba(46, 189, 133, 0.13)"),
+                        (np.clip(expiry_pnl, None, 0), "rgba(246, 70, 93, 0.13)")):
+        fig.add_trace(go.Scatter(x=list(grid), y=list(part), mode="lines", line=dict(width=0),
+                                 fill="tozeroy", fillcolor=color, showlegend=False, hoverinfo="skip"))
     fig.add_hline(y=0, line=dict(color=MUTED, width=1))
+    for k in sorted({float(k) for k in (strikes or [])}):
+        if not grid[0] <= k <= grid[-1]:
+            continue
+        fig.add_vline(x=k, line=dict(color=MUTED, dash="dash", width=1))
+        fig.add_annotation(x=k, y=0.97, yref="paper", yanchor="top", xanchor="right", xshift=-2,
+                           showarrow=False, textangle=-90, text=f"strike {k:g}",
+                           font=dict(color=MUTED, size=11))
     for i, level in enumerate(breakevens(grid, expiry_pnl)):
         fig.add_vline(x=level, line=dict(color=GREEN, dash="dot", width=1))
         fig.add_annotation(x=level, y=0.02, yref="paper", yanchor="bottom", showarrow=False,
@@ -211,7 +228,121 @@ def price_figure(history, symbol, height=360):
         trace = go.Scatter(x=x, y=list(history["close"]), mode="lines", name=symbol,
                            line=dict(color=ACCENT, width=2))
     fig = go.Figure(trace)
+    if len(history) >= 20:
+        average = history["close"].astype(float).rolling(20).mean()
+        fig.add_trace(go.Scatter(x=x, y=list(average), mode="lines", name="20-day average",
+                                 line=dict(color=AMBER, width=1.3),
+                                 hovertemplate="20-day average $%{y:,.2f}<extra></extra>"))
     fig.update_xaxes(rangeslider_visible=False, rangebreaks=[dict(bounds=["sat", "mon"])])
     fig.update_yaxes(tickprefix="$")
     fig.update_layout(showlegend=False, uirevision=symbol)
+    return _style(fig, height=height)
+
+
+def _local(t):
+    """Any timestamp (ISO text, aware or naive datetime) as naive local time for the x axis."""
+    if isinstance(t, str):
+        t = datetime.fromisoformat(t)
+    if hasattr(t, "to_pydatetime"):
+        t = t.to_pydatetime()
+    return t.astimezone().replace(tzinfo=None) if t.tzinfo is not None else t
+
+
+def _break_gaps(x, y):
+    """Put a hole in the line where the market was closed, so nights are not drawn as straight lines."""
+    if len(x) < 3:
+        return x, y
+    steps = [(b - a).total_seconds() for a, b in zip(x, x[1:])]
+    usual = float(np.median(steps))
+    out_x, out_y = [x[0]], [y[0]]
+    for step, xi, yi in zip(steps, x[1:], y[1:]):
+        if usual > 0 and step > 4 * usual:
+            out_x.append(out_x[-1])
+            out_y.append(None)
+        out_x.append(xi)
+        out_y.append(yi)
+    return out_x, out_y
+
+
+def hedge_figure(track, trades, strikes=(), height=420):
+    """Underlying price since the position was opened, with every hedge trade marked.
+
+    `track` = DataFrame[time, price] (may be empty), `trades` = the position's journal entries.
+    Top panel: price, bought/sold share markers, open/close moments, strikes in range.
+    Bottom panel: shares held by the hedge after each trade.
+    """
+    stock = [t for t in trades if t["instrument"] == "stock"]
+    have_track = track is not None and len(track) > 0
+    if not stock and not have_track:
+        return _empty("No hedge trades yet. Use the hedge buttons or a re-hedge rule.", height)
+    fig = make_subplots(rows=2, cols=1, shared_xaxes=True, row_heights=[0.72, 0.28], vertical_spacing=0.06)
+    stock_x = [_local(t["time"]) for t in stock]
+    stock_y = [float(t["price"]) for t in stock]
+    if have_track:
+        price_x, price_y = [_local(t) for t in track["time"]], [float(p) for p in track["price"]]
+        price_x, price_y = _break_gaps(price_x, price_y)
+    else:
+        price_x, price_y = stock_x, stock_y
+    fig.add_trace(go.Scatter(x=price_x, y=price_y, mode="lines", name="Price",
+                             line=dict(color=ACCENT, width=2),
+                             hovertemplate="%{x|%b %d %H:%M}<br>$%{y:,.2f}<extra></extra>"), row=1, col=1)
+    for name, sign, color, symbol in (("Bought shares", 1, GREEN, "triangle-up"),
+                                      ("Sold shares", -1, RED, "triangle-down")):
+        picked = [i for i, t in enumerate(stock) if np.sign(t["qty"]) == sign]
+        fig.add_trace(go.Scatter(
+            x=[stock_x[i] for i in picked], y=[stock_y[i] for i in picked], mode="markers", name=name,
+            marker=dict(symbol=symbol, size=13, color=color, line=dict(color=BG, width=1)),
+            customdata=[[stock[i]["qty"], stock[i]["reason"]] for i in picked],
+            hovertemplate="%{customdata[0]:+,.1f} shares at $%{y:,.2f}<br>%{x|%b %d %H:%M} · "
+                          "%{customdata[1]}<extra></extra>"), row=1, col=1)
+    held = list(np.cumsum([float(t["qty"]) for t in stock]))
+    held_x = list(stock_x)
+    if held and price_x and price_x[-1] > held_x[-1]:
+        held_x.append(price_x[-1])
+        held.append(held[-1])
+    fig.add_trace(go.Scatter(x=held_x, y=held, mode="lines", name="Shares held", line_shape="hv",
+                             line=dict(color=AMBER, width=2), fill="tozeroy",
+                             fillcolor="rgba(240, 185, 11, 0.10)",
+                             hovertemplate="%{y:+,.1f} shares<extra></extra>"), row=2, col=1)
+    for reason, label in (("open", "opened"), ("close", "closed")):
+        moments = [t for t in trades if t["reason"] == reason]
+        if moments:
+            x = _local(moments[0]["time"])
+            fig.add_shape(type="line", x0=x, x1=x, y0=0, y1=1, xref="x", yref="paper",
+                          line=dict(color=TEXT, dash="dot", width=1))
+            fig.add_annotation(x=x, y=1.0, xref="x", yref="paper", yanchor="bottom", showarrow=False,
+                               text=label, font=dict(color=TEXT, size=11))
+    if price_y:
+        seen = [v for v in price_y + stock_y if v is not None]
+        low, high = min(seen) * 0.97, max(seen) * 1.03
+        for k in sorted({float(k) for k in strikes}):
+            if low <= k <= high:
+                fig.add_shape(type="line", x0=0, x1=1, y0=k, y1=k, xref="paper", yref="y",
+                              line=dict(color=MUTED, dash="dash", width=1))
+                fig.add_annotation(x=1.0, y=k, xref="paper", yref="y", xanchor="right", yanchor="bottom",
+                                   showarrow=False, text=f"strike {k:g}", font=dict(color=MUTED, size=11))
+    if not stock:
+        fig.add_annotation(x=0.5, y=0.14, xref="paper", yref="paper", showarrow=False,
+                           text="No hedge trades yet", font=dict(color=MUTED, size=12))
+    fig.update_yaxes(title="Price", tickprefix="$", row=1, col=1)
+    fig.update_yaxes(title="Hedge, shares", row=2, col=1)
+    fig.update_layout(hovermode="closest")
+    return _style(fig, height=height)
+
+
+def pnl_bars_figure(option_pnl, hedge_pnl, costs, height=420):
+    """Where a position's result comes from: options, hedge, costs and the total."""
+    values = [option_pnl, hedge_pnl, costs]
+    if any(v is None or not np.isfinite(v) for v in values):
+        return _empty("No current quotes for this position", height)
+    y = [float(option_pnl), float(hedge_pnl), -float(costs), float(option_pnl + hedge_pnl - costs)]
+    fig = go.Figure(go.Bar(
+        x=["Options", "Hedge", "Costs", "Total"], y=y,
+        marker=dict(color=[GREEN if v >= 0 else RED for v in y]),
+        text=[f"{'-' if v < 0 else '+'}${abs(v):,.0f}" for v in y], textposition="outside",
+        textfont=dict(color=TEXT), cliponaxis=False,
+        hovertemplate="%{x}: $%{y:,.2f}<extra></extra>"))
+    fig.add_hline(y=0, line=dict(color=MUTED, width=1))
+    fig.update_yaxes(title="Profit / loss, $", tickprefix="$", tickformat=",.0f")
+    fig.update_layout(showlegend=False, bargap=0.45)
     return _style(fig, height=height)
