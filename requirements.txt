@@ -2,6 +2,6 @@ numpy>=1.26
 pandas>=2.0
 scipy>=1.11
 plotly>=5.18
-streamlit>=1.40
+streamlit>=1.50
 yfinance>=0.2.50
 pytest>=8.0
