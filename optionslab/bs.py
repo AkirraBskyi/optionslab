@@ -4,10 +4,13 @@ Conventions: T in years; vega is per 1.00 of volatility; theta is per year
 (dV/dt = -dV/dT). Inputs may be scalars or numpy arrays (broadcast); all-scalar
 input returns a python float.
 """
+import math
+
 import numpy as np
+from scipy.optimize import brentq
 from scipy.special import ndtr
 
-__all__ = ["price", "delta", "gamma", "vega", "theta"]
+__all__ = ["price", "delta", "gamma", "vega", "theta", "implied_vol"]
 
 _SQRT_2PI = np.sqrt(2.0 * np.pi)
 
@@ -104,3 +107,31 @@ def vega(S, K, T, r, sigma, kind, q=0.0):
 def theta(S, K, T, r, sigma, kind, q=0.0):
     """dV/dt per year (= -dV/dT)."""
     return _greek(4, S, K, T, r, sigma, kind, q)
+
+
+IV_MIN, IV_MAX = 1e-4, 5.0
+
+
+def implied_vol(price_, S, K, T, r, kind, q=0.0):
+    """Volatility at which the model price equals ``price_`` (scalars only).
+
+    Returns NaN when there is nothing to invert: expired option, bad price, a price
+    at or outside the no-arbitrage bounds, or a root outside [IV_MIN, IV_MAX].
+    """
+    if kind not in ("call", "put"):
+        raise ValueError(f"kind must be 'call' or 'put', got {kind!r}")
+    price_, S, K, T = float(price_), float(S), float(K), float(T)
+    if not (T > 0 and math.isfinite(price_) and price_ > 0 and S > 0 and K > 0):
+        return float("nan")
+    fwd, strike = S * math.exp(-q * T), K * math.exp(-r * T)
+    lower = max(0.0, fwd - strike) if kind == "call" else max(0.0, strike - fwd)
+    upper = fwd if kind == "call" else strike
+    if not (lower < price_ < upper):
+        return float("nan")
+
+    def gap(sigma):
+        return float(price(S, K, T, r, sigma, kind, q=q)) - price_
+
+    if gap(IV_MIN) > 0 or gap(IV_MAX) < 0:
+        return float("nan")
+    return float(brentq(gap, IV_MIN, IV_MAX, xtol=1e-10, rtol=1e-10, maxiter=200))

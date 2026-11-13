@@ -174,12 +174,125 @@ T в годах. Vega — на 1.00 волатильности, theta — в г�
   начальный размер виртуального счёта и можно ли уходить в минус.
 - IV считать самим из середины bid/ask (нужен решатель в bs.py) или брать из Yahoo.
 
+## Решения (согласованы 14.11.2026)
+
+- Виртуальный счёт: старт $100 000, сумма меняется в настройках, счёт можно сбросить.
+  Сделка, после которой кэш < 0, отклоняется. Модели маржи нет.
+- Автохедж по правилу работает только при открытом приложении и открытом рынке.
+  При запуске приложение показывает текущую дельту; задним числом не торгует.
+- Позиция = стратегия: несколько опционных ног + свой хедж акцией.
+  Шаблоны: call, put, straddle, strangle, vertical spread; ноги можно набрать вручную.
+- Стек (решение исполнителя): Dash + Plotly, окно через pywebview, запуск `desk.bat`.
+- IV считаем сами из середины bid/ask (`bs.implied_vol`); IV Yahoo хранится рядом
+  как `iv_yahoo`. Нет bid/ask или цена вне границ арбитража → IV = NaN.
+- Исполнение опционов: покупка по ask, продажа по bid, + $0.65 за контракт.
+  Акция: spot ± 1 б.п. + $0.005/акц. Множитель контракта 100.
+- Экспирация: нога рассчитывается деньгами по внутренней стоимости от цены закрытия
+  базового актива в день экспирации (поставки акций нет). Когда рассчитаны все ноги,
+  хедж закрывается по той же цене. Если приложение было закрыто — расчёт происходит
+  при следующем запуске; нет цены закрытия — нога ждёт.
+
+## Модули v2
+
+### bs.py — `implied_vol(price, S, K, T, r, kind, q=0.0) -> float`
+Скаляры. NaN, если T <= 0, price не число, price <= нижней границы
+(дисконтированная внутренняя стоимость форварда) или >= верхней (S·e^{-qT} для
+колла, K·e^{-rT} для пута). Поиск корня на [1e-4, 5.0]; вне диапазона — NaN.
+
+### chain.py
+- `ChainError` (база), `ChainUnavailableError` (сеть/Yahoo), `NoOptionsError`
+  (у тикера нет опционов или тикер не найден).
+- `clean_chain(raw, spot, asof, r=0.04, q=0.0) -> DataFrame` — чистая функция.
+  `raw`: столбцы contract, kind, expiry (date), strike, bid, ask, last, volume,
+  open_interest, iv_yahoo. Результат добавляет: `mid` ((bid+ask)/2, если bid > 0 и
+  ask >= bid, иначе NaN), `spread_pct` ((ask−bid)/mid), `dte` (календарных дней от
+  asof.date()), `T` (dte/365, минимум 0.5/365 для dte == 0), `iv`, `delta`, `gamma`,
+  `vega`, `theta`. NaN в volume/open_interest → 0. Строки с strike <= 0 или
+  expiry < даты asof отбрасываются. Сортировка expiry, strike, kind.
+- `ChainSnapshot` (dataclass): symbol, spot, asof (datetime, UTC), market_state,
+  quotes (DataFrame).
+- `load_chain(symbol, max_expiries=12, fetch=None, r=0.04, q=0.0) -> ChainSnapshot`.
+  `fetch(symbol, max_expiries) -> (raw, spot, asof, market_state)`; по умолчанию
+  `fetch_yahoo`. Пустой raw → `NoOptionsError`; исключение сети →
+  `ChainUnavailableError` с понятным текстом.
+- `search_tickers(query, fetch=None, limit=8) -> list[dict(symbol, name, type)]` —
+  только EQUITY и ETF; пустой запрос → []; ошибка сети → [].
+
+### surface.py
+- `otm_quotes(quotes, spot)` — путы со strike < spot, коллы со strike >= spot,
+  только строки с конечной iv.
+- `iv_grid(quotes, spot, moneyness=(0.8, 1.2)) -> (strikes, expiries, z)` —
+  z формы (len(expiries), len(strikes)), NaN где котировки нет; по OTM-опционам.
+- `heat_grid(quotes, metric, kind) -> (strikes, expiries, z)`; metric ∈
+  {"volume", "open_interest", "spread_pct"}, kind ∈ {"call", "put", "both"}
+  (both: сумма для volume/open_interest, среднее для spread_pct).
+  Неизвестный metric/kind → ValueError.
+- `smile(quotes, spot, expiry) -> DataFrame[strike, iv]`,
+  `term_structure(quotes, spot) -> DataFrame[expiry, dte, iv]` (IV ближайшего к
+  spot OTM-страйка на каждый срок).
+
+### portfolio.py
+- Ошибки: `PortfolioError` (база), `QuoteError`, `InsufficientFundsError`,
+  `AccountFileError`.
+- `Fees(option_per_contract=0.65, stock_per_share=0.005, stock_half_spread_bps=1.0)`.
+- `Leg`: contract, kind, strike, expiry (ISO-строка), qty (контракты, знак =
+  long/short), entry_price, exit_price (None, пока открыта).
+- `Position`: id, symbol, name, legs, hedge_shares, option_cash, hedge_cash, costs,
+  status ("open" | "closed" | "expired"), opened_at, closed_at, hedge_rule
+  (None | {"type": "time", "every_minutes": N} | {"type": "band", "band": акций}),
+  last_hedge_at.
+- `Account`: start_cash, cash, positions, trades (журнал: time, position_id, symbol,
+  instrument "option"|"stock", contract, qty, price, cost, reason), fees.
+- `new_account(start_cash=100_000.0, fees=None)`.
+- `open_position(account, symbol, legs, quotes, now, name=None, hedge_rule=None)`,
+  `legs` = [(contract, qty), ...]. Покупка по ask, продажа по bid. `QuoteError`:
+  контракта нет в quotes; ask не число или <= 0 при покупке; bid не число или <= 0
+  при продаже. `ValueError`: пустой список, qty == 0, дубли контракта.
+  `InsufficientFundsError`: кэш после сделки < 0 (счёт не меняется).
+- `hedge_trade(account, pos_id, shares, spot, now, reason="manual")` — знак =
+  купить/продать; кэш < 0 → `InsufficientFundsError`.
+- `option_delta(position, quotes)` — Σ qty·100·delta по открытым ногам; delta NaN →
+  `QuoteError`. `hedge_to_neutral(account, pos_id, quotes, spot, now, reason)` —
+  сделка на −(option_delta + hedge_shares); |сделка| < 1e-9 → сделки нет.
+- `auto_hedge(account, snapshots, now) -> list[trade]`, `snapshots` =
+  {symbol: ChainSnapshot}. Правило time: прошло >= every_minutes с last_hedge_at
+  (или с opened_at); band: |чистая дельта| > band. Позиции без правила, без
+  снимка или с QuoteError пропускаются.
+- `close_position(account, pos_id, quotes, spot, now)` — длинные ноги по bid
+  (bid == 0 допустим, NaN → `QuoteError`), короткие по ask (должен быть > 0),
+  хедж в ноль, status "closed".
+- `settle_expired(account, closes, today, now) -> list[pos_id]`, `closes` =
+  {symbol: Series цен закрытия с индексом-датой}. Нога с expiry < today
+  рассчитывается по закрытию дня экспирации; нет этой даты в closes — ждёт.
+- `mark(account, snapshots) -> DataFrame` по открытым позициям: option_value
+  (по mid; mid NaN → last, флаг stale), option_pnl (= option_cash + option_value),
+  hedge_pnl (= hedge_cash + hedge_shares·spot), costs, total_pnl, delta, net_delta,
+  gamma, vega, theta. Нет снимка по тикеру → позиция с NaN и stale=True.
+- `summary(account, snapshots) -> dict`: cash, equity, total_pnl, realized_pnl.
+- Тождество: `equity = cash + Σ option_value + Σ hedge_shares·spot` и
+  `equity − start_cash = Σ total_pnl` по всем позициям (до 1e-6).
+- `payoff_curve(position, spot_grid, quotes=None, at="expiry", now=None, r=0.04,
+  q=0.0, include_hedge=True)` — P&L позиции на сетке цен: "expiry" — на ближайшую
+  экспирацию (более дальние ноги по BS с их iv), "now" — по BS с текущими iv.
+- `save(account, path)` / `load(path)` — JSON, запись через временный файл;
+  битый файл → `AccountFileError`; после save→load счёт идентичен.
+
+### desk/ — окно приложения
+`desk/app.py` (Dash, `build_app(store_path, fetch=None)`), `desk/figures.py`
+(Plotly-фигуры из чистых данных), `desktop.py` (сервер + окно pywebview), `desk.bat`.
+Экраны: Market (поиск, график цены, доска), Volatility (3D-поверхность, улыбка,
+срочная структура, тепловая карта), Trade (конструктор стратегии + payoff),
+Positions (таблица, детали, хедж, журнал, настройки счёта). Обновление раз в 60 с.
+Ошибки данных — сообщением на экране, приложение не падает.
+
 ## Порядок сборки
 
-A. `bs.py`: implied volatility из цены (тест: обратная задача к price).
-B. `chain.py`: загрузка доски опционов, очистка, кэш, сеть в тестах замокана.
-C. `surface.py`: сетка IV для поверхности и тепловой карты.
-D. `portfolio.py`: виртуальный счёт, позиции, хедж, журнал, сохранение на диск;
-   тождество учёта как в engine.py.
-E. Окно приложения: экраны Market, Volatility, Positions.
-F. Приёмка: тесты зелёные, ручной прогон в часы торгов.
+A. `bs.implied_vol`. Готово, когда: price → implied_vol возвращает исходную σ
+   (сетка S/K/T/kind), NaN на границах.
+B. `chain.py`. Готово, когда: tests/test_chain.py зелёные без сети.
+C. `surface.py`. Готово, когда: tests/test_surface.py зелёные.
+D. `portfolio.py`. Готово, когда: tests/test_portfolio.py зелёные, включая
+   тождество учёта и неизменность счёта при отклонённой сделке.
+E. Окно: figures + app + desktop. Готово, когда: smoke-тесты колбэков зелёные и
+   окно открывается по `desk.bat`.
+F. Приёмка: все тесты зелёные, ручной прогон на живых данных.
