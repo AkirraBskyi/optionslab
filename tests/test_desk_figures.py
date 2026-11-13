@@ -19,6 +19,16 @@ def test_fill_gaps_interpolates_inside_rows_only():
     assert np.isnan(z[0, 2])  # input untouched
 
 
+def test_despike_removes_needles_only():
+    row = np.array([0.30, 0.28, 0.26, 0.60, 0.22, 0.20, 0.19, np.nan, 0.18])
+    out = fg.despike(np.array([row, row * 0 + 0.2]))
+    assert np.isnan(out[0, 3]) and np.isnan(out[0, 7])
+    keep = [0, 1, 2, 4, 5, 6, 8]
+    assert np.allclose(out[0, keep], row[keep])   # a smooth skew is left alone
+    assert np.allclose(out[1][np.isfinite(row)], 0.2)
+    assert row[3] == 0.60                          # input untouched
+
+
 def test_breakevens():
     grid = np.array([90.0, 100.0, 110.0, 120.0])
     assert fg.breakevens(grid, np.array([-10.0, 10.0, 10.0, -30.0])) == pytest.approx([95.0, 112.5])
@@ -76,6 +86,8 @@ def test_payoff_figure():
     assert list(fig.data[0].y) == list(expiry)
     marked = sorted(shape.x0 for shape in fig.layout.shapes if shape.x0 == shape.x1)
     assert marked == pytest.approx([95.0, 100.0, 105.0])  # two breakevens and the spot
+    labels = [a.text for a in fig.layout.annotations]
+    assert labels == ["breakeven 95.00", "breakeven 105.00", "now 100.00"]
 
 
 def test_price_figure_candles_and_line():

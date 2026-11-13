@@ -25,7 +25,7 @@ def _style(fig, title=None, height=None):
         title=dict(text=title, font=dict(size=14), x=0.01, xanchor="left") if title else None,
         paper_bgcolor=BG, plot_bgcolor=BG, font=dict(color=TEXT, size=12),
         margin=dict(l=50, r=20, t=40 if title else 16, b=40), height=height,
-        legend=dict(orientation="h", y=1.08, x=1, xanchor="right", bgcolor="rgba(0,0,0,0)"),
+        legend=dict(orientation="h", y=1.12, x=1, xanchor="right", bgcolor="rgba(0,0,0,0)"),
         hoverlabel=dict(bgcolor=PANEL, font=dict(color=TEXT)),
     )
     fig.update_xaxes(gridcolor=GRID, zerolinecolor=GRID, linecolor=GRID)
@@ -60,6 +60,26 @@ def fill_gaps(z):
     return out
 
 
+def despike(z, tolerance=0.10):
+    """Blank out points that jump away from their neighbours along the strike axis.
+
+    A single stale or one-sided quote shows up as a needle on the surface. A point is
+    dropped when it differs from the median of its 5-point neighbourhood by more than
+    `tolerance` (as a share of that median).
+    """
+    out = np.array(z, dtype=float, copy=True)
+    for row in out:
+        ok = np.flatnonzero(np.isfinite(row))
+        if len(ok) < 5:
+            continue
+        vals = row[ok]
+        padded = np.pad(vals, 2, mode="edge")
+        med = np.median(np.lib.stride_tricks.sliding_window_view(padded, 5), axis=1)
+        bad = np.abs(vals - med) > tolerance * med
+        row[ok[bad]] = np.nan
+    return out
+
+
 def breakevens(grid, pnl):
     """Prices where the P&L curve crosses zero (linear interpolation)."""
     grid, pnl = np.asarray(grid, dtype=float), np.asarray(pnl, dtype=float)
@@ -91,8 +111,8 @@ def surface_figure(strikes, expiries, z, spot, today, height=560):
         scene=dict(xaxis=dict(title="Strike", **axis),
                    yaxis=dict(title="Days to expiry", **axis),
                    zaxis=dict(title="Implied vol, %", **axis),
-                   camera=dict(eye=dict(x=-1.6, y=-1.6, z=0.9)),
-                   aspectratio=dict(x=1.3, y=1.0, z=0.7)),
+                   camera=dict(eye=dict(x=-1.45, y=-1.45, z=0.75), center=dict(x=0, y=0, z=-0.12)),
+                   aspectratio=dict(x=1.5, y=1.2, z=0.75)),
         uirevision="surface")
     _style(fig, height=height)
     fig.update_layout(margin=dict(l=0, r=0, t=10, b=0))
@@ -165,12 +185,14 @@ def payoff_figure(grid, expiry_pnl, now_pnl, spot, height=360):
                                  line=dict(color=AMBER, width=2, dash="dash"),
                                  hovertemplate="Price %{x:.2f}<br>P&L $%{y:,.0f}<extra></extra>"))
     fig.add_hline(y=0, line=dict(color=MUTED, width=1))
-    for level in breakevens(grid, expiry_pnl):
-        fig.add_vline(x=level, line=dict(color=GREEN, dash="dot", width=1),
-                      annotation_text=f"BE {level:,.2f}", annotation_font_color=GREEN,
-                      annotation_position="bottom")
-    fig.add_vline(x=spot, line=dict(color=TEXT, dash="dot", width=1),
-                  annotation_text=f"Now {spot:,.2f}", annotation_font_color=TEXT)
+    for i, level in enumerate(breakevens(grid, expiry_pnl)):
+        fig.add_vline(x=level, line=dict(color=GREEN, dash="dot", width=1))
+        fig.add_annotation(x=level, y=0.02, yref="paper", yanchor="bottom", showarrow=False,
+                           xanchor="right" if i % 2 == 0 else "left", xshift=-4 if i % 2 == 0 else 4,
+                           text=f"breakeven {level:,.2f}", font=dict(color=GREEN, size=11))
+    fig.add_vline(x=spot, line=dict(color=TEXT, dash="dot", width=1))
+    fig.add_annotation(x=spot, y=1.0, yref="paper", yanchor="bottom", showarrow=False,
+                       text=f"now {spot:,.2f}", font=dict(color=TEXT, size=11))
     fig.update_xaxes(title="Underlying price at expiry")
     fig.update_yaxes(title="Profit / loss, $", tickprefix="$", tickformat=",.0f")
     return _style(fig, height=height)

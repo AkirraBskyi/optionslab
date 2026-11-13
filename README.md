@@ -47,6 +47,31 @@ On Windows you can also double-click `run.bat`. The app opens in your browser.
 It works offline: a snapshot of SPY/VIX history ships with the repository, and fresh
 data is downloaded from Yahoo Finance when a connection is available.
 
+## OptionsLab Desk — the desktop window
+
+A second app for watching the live market and paper-trading it:
+
+```bash
+python desktop.py            # or double-click desk.bat on Windows
+python desktop.py --browser  # same app in the browser
+```
+
+- **Market** — ticker search, price chart and the option chain (bid/ask, implied
+  volatility, delta, volume, open interest). Click an ask to buy, a bid to sell.
+- **Volatility** — rotatable 3-D implied-volatility surface, smile, term structure and
+  a heat map of the chain (volume, open interest, bid/ask width).
+- **Trade** — build a call, put, straddle, strangle or vertical spread, see its payoff
+  at expiry and today, its Greeks, cost and breakevens before opening it.
+- **Positions** — a virtual $100,000 account. Every position shows option P&L, stock
+  hedge P&L and costs separately; hedge by hand, to delta-neutral in one click, or by a
+  rule (every N minutes / when delta leaves a band). Positions survive restarts and
+  expired options are settled in cash.
+
+Quotes come from Yahoo Finance and are delayed about 15 minutes; fills are simulated
+(buy at ask, sell at bid, $0.65 per contract). There is no real order book in free data,
+so the heat map shows what the chain publishes instead. Implied volatility is solved
+from the bid/ask midpoint, not copied from the data vendor.
+
 ## How it is built
 
 | File | Role |
@@ -57,6 +82,10 @@ data is downloaded from Yahoo Finance when a connection is available.
 | `optionslab/data.py` | SPY/VIX loading: disk cache → Yahoo Finance → bundled snapshot |
 | `optionslab/charts.py` | Plotly figures |
 | `app.py` | Streamlit interface |
+| `optionslab/chain.py` | Live option chain: download, cleaning, implied vol and Greeks per quote |
+| `optionslab/surface.py` | Volatility surface, smile, term structure and heat-map grids |
+| `optionslab/portfolio.py` | Paper account: multi-leg positions, stock hedge, expiry settlement, P&L attribution |
+| `desk/` | Desktop window (Dash + pywebview): state, strategy templates, figures, layout |
 
 The numbers are only as good as the engine, so it is tested against theory rather than
 against itself:

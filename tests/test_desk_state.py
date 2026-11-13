@@ -186,6 +186,15 @@ def test_payoff(desk):
     assert out["grid"][0] < SPOT < out["grid"][-1] and out["spot"] == SPOT
 
 
+def test_payoff_range_adapts_to_strikes(desk):
+    q = desk.snapshot("TEST").quotes
+    near = desk.open("TEST", [(contract_of(q, "call", 100.0, 30).contract, 1)])
+    wide = desk.open("TEST", [(contract_of(q, "put", 85.0, 30).contract, 1)])
+    a, b = desk.payoff(near.id, span=None), desk.payoff(wide.id, span=None)
+    assert a["grid"][0] == pytest.approx(90.0) and a["grid"][-1] == pytest.approx(110.0)
+    assert b["grid"][0] == pytest.approx(70.0) and b["grid"][-1] == pytest.approx(130.0)
+
+
 def test_preview_does_not_touch_account(desk):
     c = atm_call(desk)
     out = desk.preview("TEST", [(c.contract, 1), (contract_of(desk.snapshot("TEST").quotes, "put", 100.0, 30).contract, 1)])

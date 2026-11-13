@@ -169,6 +169,9 @@ class Desk:
         return pf.summary(self.account, self.snapshots)
 
     def _curves(self, pos, snap, n, span):
+        if span is None:  # wide enough to show every strike with room around it
+            far = max((abs(leg.strike / snap.spot - 1) for leg in pos.legs), default=0.0)
+            span = min(0.5, max(0.10, 2.0 * far))
         grid = np.linspace(snap.spot * (1 - span), snap.spot * (1 + span), n)
         return {"grid": grid,
                 "expiry": pf.payoff_curve(pos, grid, snap.quotes, at="expiry"),
