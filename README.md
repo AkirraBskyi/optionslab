@@ -51,6 +51,8 @@ data is downloaded from Yahoo Finance when a connection is available.
 
 A second app for watching the live market and paper-trading it:
 
+![Desk: Trade tab, long straddle payoff and Greeks](docs/desk_trade.png)
+
 ```bash
 python desktop.py            # or double-click desk.bat on Windows
 python desktop.py --browser  # same app in the browser
@@ -70,6 +72,10 @@ python desktop.py --browser  # same app in the browser
 - **Guide** — how to use the app and a short theory of options (calls and puts,
   implied volatility, the Greeks, delta hedging), in English and Russian. A first-run
   tour walks through the tabs, and every chart has a “?” that explains how to read it.
+
+| Market | Volatility | Positions |
+|---|---|---|
+| ![Market tab](docs/desk_market.png) | ![Volatility tab](docs/desk_volatility.png) | ![Positions tab](docs/desk_positions.png) |
 
 Quotes come from Yahoo Finance and are delayed about 15 minutes; fills are simulated
 (buy at ask, sell at bid, $0.65 per contract). There is no real order book in free data,
@@ -114,3 +120,7 @@ python -m pytest -q
 - European exercise, continuous dividend yield, constant interest rate, no margin.
 
 This is an educational project, not a trading tool and not investment advice.
+
+## License
+
+[MIT](LICENSE)
